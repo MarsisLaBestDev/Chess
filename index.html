@@ -10,7 +10,11 @@ body{margin:0;min-height:100vh;background:#1f2a3d;color:#eef2f8;font:16px system
 main{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;padding:16px}
 #wrap{width:min(100%,520px,calc(100vh - 110px));min-width:280px}
 #board{touch-action:none}
-[data-square].last,[data-square].sel{box-shadow:inset 0 0 0 99px #f2c14e88}
+.highlight1-32417,.highlight2-9c5d2{box-shadow:none!important}
+#board *{-webkit-tap-highlight-color:transparent}
+.badge{position:absolute;top:0;right:0;width:36%;aspect-ratio:1;border-radius:22%;display:grid;place-items:center;z-index:5;pointer-events:none;color:#fff;font:800 clamp(9px,2.2vw,14px) system-ui;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 0 8px 2px var(--a)}
+#log .badge{position:static;display:inline-grid;width:18px;font-size:10px;margin-left:5px;box-shadow:0 0 5px var(--a)}
+input{font:inherit;width:100%;box-sizing:border-box;margin-bottom:6px;padding:6px}
 [data-square].check{background:#d9534f}
 [data-square].dot{background-image:radial-gradient(#0006 18%,transparent 20%)}
 .bar{display:flex;justify-content:space-between;align-items:center;padding:6px 0;min-height:36px}
@@ -30,16 +34,30 @@ button,select{font:inherit;padding:6px 10px;margin:0 4px 8px 0}
   <div class="bar"><span class="taken" id="takenBottom"></span><span class="clock" id="clockBottom"></span></div>
 </div>
 <aside>
+  <div id="account" hidden>
+    <input id="name" placeholder="Username (new accounts)" maxlength="20">
+    <input id="email" type="email" placeholder="Email">
+    <input id="pass" type="password" placeholder="Password (6+ characters)">
+    <button id="login">Log in</button><button id="signup">Sign up</button>
+  </div>
+  <p id="who"></p>
   <p>Your rating: <strong id="elo"></strong></p>
   <button id="find">Find match</button> <button id="resign">Resign</button>
   <p id="status" aria-live="polite"></p>
   <div id="log"></div>
+  <ol id="leaders"></ol>
 </aside>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
+// Paste your Firebase web config here to turn on accounts and online play.
+// While this is null, you play against the computer.
+const FIREBASE = null;
 const game = new Chess();
 const VAL = {p:1, n:3, b:3.2, r:5, q:9, k:0};
 let sel = null, wasSel = false, ended = '', clocks, botTimer;
@@ -82,13 +100,15 @@ function tryMove(from, to) {
   const m = game.move({from, to, promotion: 'q'});
   if (!m) return false;
   moved();
-  if (!over()) botTimer = setTimeout(botMove, 600);
+  if (gameRef) push();
+  else if (!over()) botTimer = setTimeout(botMove, 600);
   return true;
 }
 
 function moved() {
   sel = null;
-  if (game.game_over()) finish(game.in_checkmate() ? (game.turn() === me ? 0 : 1) : 0.5);
+  analyse();
+  if (!gameRef && game.game_over()) finish(game.in_checkmate() ? (game.turn() === me ? 0 : 1) : 0.5);
   render();
 }
 
@@ -100,7 +120,8 @@ function finish(result) {
   const expected = 1 / (1 + Math.pow(10, (opp - elo) / 400));
   const change = Math.max(100, Math.round(elo + 32 * (result - expected))) - elo;
   elo += change;
-  try { localStorage.setItem('elo', elo); } catch (e) {}
+  if (user) db.collection('users').doc(user.uid).update({elo});
+  else try { localStorage.setItem('elo', elo); } catch (e) {}
   if (!ended) ended = status();
   ended += ' Rating ' + (change >= 0 ? '+' : '') + change + '.';
 }
@@ -145,16 +166,17 @@ function botMove() {
 
 function highlight() {
   const $sq = s => $('#board [data-square="' + s + '"]');
-  $('#board [data-square]').removeClass('sel dot last check');
+  $('#board [data-square]').removeClass('dot check');
+  $('#board .badge').remove();
   const last = game.history({verbose: true}).pop();
-  if (last) { $sq(last.from).addClass('last'); $sq(last.to).addClass('last'); }
+  const tag = tags[game.history().length - 1];
+  if (last && tag) $sq(last.to).append(badge(tag));
   if (game.in_check()) {
     game.board().forEach((row, r) => row.forEach((p, c) => {
       if (p && p.type === 'k' && p.color === game.turn()) $sq('abcdefgh'[c] + (8 - r)).addClass('check');
     }));
   }
   if (sel) {
-    $sq(sel).addClass('sel');
     game.moves({square: sel, verbose: true}).forEach(m => $sq(m.to).addClass('dot'));
   }
 }
@@ -191,7 +213,7 @@ function render() {
     : status() + (playing ? ' · You are ' + (me === 'w' ? 'White' : 'Black') + ', opponent ' + opp : ''));
   const h = game.history();
   let html = '';
-  for (let i = 0; i < h.length; i += 2) html += `<span>${i / 2 + 1}.</span><span>${h[i]}</span><span>${h[i + 1] || ''}</span>`;
+  for (let i = 0; i < h.length; i += 2) html += `<span>${i / 2 + 1}.</span><span>${h[i]}${badge(tags[i])}</span><span>${h[i + 1] || ''}${badge(tags[i + 1])}</span>`;
   $('#log').html(html).scrollTop(1e6);
 }
 
@@ -205,6 +227,7 @@ setInterval(() => {
   if (!clocks[c]) {
     ended = (c === 'w' ? 'Black' : 'White') + ' wins on time.';
     sel = null;
+    if (gameRef) return endOnline(c === 'w' ? 'b' : 'w');
     finish(c === me ? 0 : 1);
     render();
   } else drawClocks();
@@ -212,6 +235,8 @@ setInterval(() => {
 
 function reset() {
   game.reset();
+  tags = [];
+  round++;
   ended = '';
   sel = null;
   clocks = {w: 600, b: 600};
@@ -220,6 +245,7 @@ function reset() {
 }
 
 $('#find').on('click', () => {
+  if (user) return findOnline();
   searching = true;
   reset();
   setTimeout(() => {
@@ -233,11 +259,151 @@ $('#find').on('click', () => {
   }, 1500);
 });
 $('#resign').on('click', () => {
+  if (gameRef) return endOnline(me === 'w' ? 'b' : 'w');
   ended = 'You resigned.';
   sel = null;
   finish(0);
   render();
 });
+// ---- Move grades, judged by the open-source Stockfish engine ----
+const TAGS = {brilliant:['!!','#2ee6d6','#0a7f9e'], best:['★','#7ddc5a','#2c8a32'], good:['✓','#9bc27a','#557a46'],
+  inaccuracy:['?!','#ffd84a','#c99200'], mistake:['?','#ffa13d','#c95a00'], blunder:['??','#ff5a5a','#a80f2a']};
+const badge = t => t ? `<span class="badge" title="${t}" style="--a:${TAGS[t][1]};--b:${TAGS[t][2]}">${TAGS[t][0]}</span>` : '';
+let tags = [], round = 0, queue = Promise.resolve();
+const engine = new Worker(URL.createObjectURL(new Blob(
+  ['importScripts("https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js")'], {type: 'text/javascript'})));
+
+function evaluate(fen) {
+  const pos = new Chess(fen);
+  if (pos.in_checkmate()) return Promise.resolve({cp: -10000});
+  if (pos.in_draw() || pos.in_stalemate()) return Promise.resolve({cp: 0});
+  return new Promise(done => {
+    let cp = 0;
+    engine.onmessage = e => {
+      const score = /score (cp|mate) (-?\d+)/.exec(e.data);
+      if (score) cp = score[1] === 'cp' ? +score[2] : Math.sign(score[2]) * 10000;
+      if (e.data.startsWith('bestmove')) done({cp, best: e.data.split(' ')[1]});
+    };
+    engine.postMessage('position fen ' + fen);
+    engine.postMessage('go depth 11');
+  });
+}
+
+// Is the moved piece now offered to the opponent for less than it is worth?
+function isSacrifice(m, fen) {
+  if (m.piece === 'p' || m.piece === 'k' || VAL[m.piece] - (VAL[m.captured] || 0) < 2) return false;
+  const pos = new Chess(fen);
+  return pos.moves({verbose: true}).filter(x => x.to === m.to).some(x => {
+    if (VAL[x.piece] < VAL[m.piece]) return true;
+    pos.move(x);
+    const defended = pos.moves({verbose: true}).some(y => y.to === m.to);
+    pos.undo();
+    return !defended;
+  });
+}
+
+function analyse() {
+  const ply = game.history().length - 1, m = game.history({verbose: true})[ply];
+  const after = game.fen(), id = round;
+  game.undo();
+  const before = game.fen();
+  game.move(m);
+  queue = queue.then(async () => {
+    const a = await evaluate(before), b = await evaluate(after);
+    if (id !== round) return;
+    const loss = a.cp + b.cp;
+    tags[ply] = loss < 30 && b.cp < 50 && isSacrifice(m, after) ? 'brilliant'
+      : a.best === m.from + m.to + (m.promotion || '') ? 'best'
+      : loss < 60 ? 'good' : loss < 120 ? 'inaccuracy' : loss < 250 ? 'mistake' : 'blunder';
+    render();
+  });
+}
+
+// ---- Accounts and real matchmaking (Firebase) ----
+let db, user = null, username = '', gameRef = null, stop, beat;
+
+function endOnline(winner) { gameRef.update({result: winner}); }
+
+function push() {
+  const result = game.in_checkmate() ? (game.turn() === 'w' ? 'b' : 'w') : game.game_over() ? 'd' : null;
+  gameRef.update({pgn: game.pgn(), clocks, result});
+}
+
+function watch(ref) {
+  stop = ref.onSnapshot(doc => {
+    const d = doc.data();
+    if (!d) return;
+    if (!gameRef) {
+      clearInterval(beat);
+      gameRef = ref;
+      me = d.white === user.uid ? 'w' : 'b';
+      opp = me === 'w' ? d.blackElo : d.whiteElo;
+      searching = false;
+      playing = true;
+      board.orientation(me === 'w' ? 'white' : 'black');
+      reset();
+    }
+    if (d.pgn !== game.pgn()) {
+      game.load_pgn(d.pgn);
+      clocks = d.clocks;
+      board.position(game.fen());
+      moved();
+    }
+    if (d.result) {
+      ended = d.result === 'd' ? 'Draw.' : (d.result === 'w' ? 'White' : 'Black') + ' wins.';
+      finish(d.result === 'd' ? 0.5 : d.result === me ? 1 : 0);
+      stop();
+      gameRef = null;
+    }
+    render();
+  });
+}
+
+async function findOnline() {
+  searching = true;
+  reset();
+  const lobby = db.collection('lobby').doc('open'), mine = db.collection('games').doc();
+  const ref = await db.runTransaction(async t => {
+    const w = (await t.get(lobby)).data();
+    if (w && w.uid !== user.uid && Date.now() - w.time < 15000) {
+      const game = db.collection('games').doc(w.gameId);
+      t.set(game, {white: w.uid, black: user.uid, whiteElo: w.elo, blackElo: elo, pgn: '', clocks: {w: 600, b: 600}, result: null});
+      t.delete(lobby);
+      return game;
+    }
+    t.set(lobby, {uid: user.uid, elo, gameId: mine.id, time: Date.now()});
+    return mine;
+  });
+  if (ref.id === mine.id) beat = setInterval(() => lobby.update({time: Date.now()}).catch(() => {}), 5000);
+  watch(ref);
+}
+
+if (FIREBASE) {
+  firebase.initializeApp(FIREBASE);
+  db = firebase.firestore();
+  const auth = firebase.auth(), fail = e => alert(e.message);
+  $('#account').prop('hidden', false);
+  $('#login').on('click', () => auth.signInWithEmailAndPassword($('#email').val(), $('#pass').val()).catch(fail));
+  $('#signup').on('click', () => {
+    username = $('#name').val().trim() || 'Player';
+    auth.createUserWithEmailAndPassword($('#email').val(), $('#pass').val()).catch(fail);
+  });
+  auth.onAuthStateChanged(async u => {
+    if (!u) return;
+    const ref = db.collection('users').doc(u.uid);
+    let d = (await ref.get()).data();
+    if (!d) await ref.set(d = {name: username || 'Player', elo: 120});
+    user = u;
+    elo = d.elo;
+    $('#account').prop('hidden', true);
+    $('#who').text('Signed in as ' + d.name);
+    db.collection('users').orderBy('elo', 'desc').limit(10).onSnapshot(list => {
+      $('#leaders').empty().append(list.docs.map(x => $('<li>').text(x.data().name + ' — ' + x.data().elo)));
+    });
+    render();
+  });
+}
+
 $(window).on('resize', () => { board.resize(); highlight(); });
 reset();
 </script>
