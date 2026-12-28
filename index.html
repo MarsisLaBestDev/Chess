@@ -12,8 +12,24 @@ main{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;padding:16px}
 #board{touch-action:none}
 .highlight1-32417,.highlight2-9c5d2{box-shadow:none!important}
 #board *{-webkit-tap-highlight-color:transparent}
-.badge{position:absolute;top:0;right:0;width:36%;aspect-ratio:1;border-radius:22%;display:grid;place-items:center;z-index:5;pointer-events:none;color:#fff;font:800 clamp(9px,2.2vw,14px) system-ui;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 0 8px 2px var(--a)}
-#log .badge{position:static;display:inline-grid;width:18px;font-size:10px;margin-left:5px;box-shadow:0 0 5px var(--a)}
+.badge{position:absolute;top:1px;right:1px;width:38%;aspect-ratio:1;z-index:5;pointer-events:none;border-radius:28%;border:1.5px solid #fffc;box-sizing:border-box;background:linear-gradient(145deg,var(--a),var(--b));box-shadow:0 0 9px 2px var(--a),inset 0 2px 3px #fff8;animation:pop .35s cubic-bezier(.3,1.8,.5,1)}
+.badge svg{display:block;width:100%;height:100%;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #0008)}
+.badge.brilliant{animation:pop .35s,glow 1.4s ease-in-out .35s infinite alternate}
+@keyframes pop{from{transform:scale(0)}}
+@keyframes glow{to{box-shadow:0 0 16px 6px var(--a),inset 0 2px 3px #fff8}}
+#log .badge{position:static;display:inline-block;width:18px;margin-left:5px;vertical-align:middle;box-shadow:0 0 5px var(--a);animation:none}
+nav{display:flex;gap:8px;justify-content:center;padding:12px 0 0}
+nav a{color:#eef2f8;text-decoration:none;padding:8px 18px;border-radius:20px;background:#2b3952}
+nav a.on{background:#b58863;font-weight:600}
+button{border:0;border-radius:8px;background:#b58863;color:#16100a;font-weight:600;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+#profile{max-width:520px;margin:16px auto;padding:20px;background:#2b3952;border-radius:12px}
+[hidden]{display:none!important}
+#avatar{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;font-size:2rem;font-weight:800;background:linear-gradient(145deg,#f0d9b5,#b58863);color:#3a2a1a}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center;margin:16px 0}
+.stats div{background:#0004;border-radius:8px;padding:8px 2px}
+.stats b{display:block;font-size:1.3rem}
+#graph{width:100%;height:90px;fill:none;stroke:#f0d9b5;stroke-width:2;background:#0003;border-radius:8px}
 input{font:inherit;width:100%;box-sizing:border-box;margin-bottom:6px;padding:6px}
 [data-square].check{background:#d9534f}
 [data-square].dot{background-image:radial-gradient(#0006 18%,transparent 20%)}
@@ -27,27 +43,40 @@ button,select{font:inherit;padding:6px 10px;margin:0 4px 8px 0}
 </style>
 </head>
 <body>
-<main>
+<nav><a href="#play">Play</a><a href="#account">Account</a></nav>
+<main id="playView">
 <div id="wrap">
   <div class="bar"><span class="taken" id="takenTop"></span><span class="clock" id="clockTop"></span></div>
   <div id="board"></div>
   <div class="bar"><span class="taken" id="takenBottom"></span><span class="clock" id="clockBottom"></span></div>
 </div>
 <aside>
-  <div id="account" hidden>
-    <input id="name" placeholder="Username (new accounts)" maxlength="20">
-    <input id="email" type="email" placeholder="Email">
-    <input id="pass" type="password" placeholder="Password (6+ characters)">
-    <button id="login">Log in</button><button id="signup">Sign up</button>
-  </div>
-  <p id="who"></p>
   <p>Your rating: <strong id="elo"></strong></p>
   <button id="find">Find match</button> <button id="resign">Resign</button>
   <p id="status" aria-live="polite"></p>
   <div id="log"></div>
-  <ol id="leaders"></ol>
 </aside>
 </main>
+<section id="profile" hidden>
+  <div id="avatar"></div>
+  <h2 id="who"></h2>
+  <input id="newName" maxlength="20" placeholder="New display name"><button id="rename">Save name</button>
+  <div class="stats">
+    <div><b id="sElo"></b>Rating</div><div><b id="sPeak"></b>Peak</div><div><b id="sW"></b>Wins</div><div><b id="sL"></b>Losses</div><div><b id="sD"></b>Draws</div>
+  </div>
+  <svg id="graph" viewBox="0 0 100 40" preserveAspectRatio="none" aria-label="Rating history"><polyline vector-effect="non-scaling-stroke"/></svg>
+  <h3>Recent games</h3><ul id="recent"></ul>
+  <div id="authBox" hidden>
+    <h3>Sign in for online play</h3>
+    <input id="name" placeholder="Username (new accounts)" maxlength="20">
+    <input id="email" type="email" placeholder="Email">
+    <input id="pass" type="password" placeholder="Password (6+ characters)">
+    <button id="login">Log in</button> <button id="signup">Sign up</button>
+  </div>
+  <p id="offline">You are playing as a guest against the computer. Online accounts need Firebase set up first.</p>
+  <button id="logout" hidden>Sign out</button>
+  <h3 id="topTitle" hidden>Top players</h3><ol id="leaders"></ol>
+</section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
@@ -62,7 +91,12 @@ const game = new Chess();
 const VAL = {p:1, n:3, b:3.2, r:5, q:9, k:0};
 let sel = null, wasSel = false, ended = '', clocks, botTimer;
 let me = 'w', opp = 0, playing = false, searching = false, elo = 120;
-try { elo = +localStorage.getItem('elo') || 120; } catch (e) {}
+const blank = name => ({name, elo: 120, peak: 120, w: 0, l: 0, d: 0, games: []});
+let prof = blank('Guest'), findTimer, waiting = null, audio;
+try {
+  Object.assign(prof, JSON.parse(localStorage.getItem('profile')) || {elo: +localStorage.getItem('elo') || 120});
+} catch (e) {}
+elo = prof.elo;
 
 const over = () => ended || game.game_over();
 const myTurn = () => playing && !over() && game.turn() === me;
@@ -105,8 +139,23 @@ function tryMove(from, to) {
   return true;
 }
 
+function beep(freq) {
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'triangle';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.15, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.12);
+    o.connect(g).connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime + 0.12);
+  } catch (e) {}
+}
+
 function moved() {
   sel = null;
+  beep(game.in_check() ? 660 : game.history({verbose: true}).pop()?.captured ? 180 : 330);
   analyse();
   if (!gameRef && game.game_over()) finish(game.in_checkmate() ? (game.turn() === me ? 0 : 1) : 0.5);
   render();
@@ -120,8 +169,11 @@ function finish(result) {
   const expected = 1 / (1 + Math.pow(10, (opp - elo) / 400));
   const change = Math.max(100, Math.round(elo + 32 * (result - expected))) - elo;
   elo += change;
-  if (user) db.collection('users').doc(user.uid).update({elo});
-  else try { localStorage.setItem('elo', elo); } catch (e) {}
+  prof.elo = elo;
+  prof.peak = Math.max(prof.peak, elo);
+  prof[result === 1 ? 'w' : result === 0 ? 'l' : 'd']++;
+  prof.games = [{res: result, opp, change, elo}, ...prof.games].slice(0, 20);
+  save();
   if (!ended) ended = status();
   ended += ' Rating ' + (change >= 0 ? '+' : '') + change + '.';
 }
@@ -207,7 +259,7 @@ function render() {
   highlight();
   drawClocks();
   $('#elo').text(elo);
-  $('#find').prop('disabled', playing || searching);
+  $('#find').prop('disabled', playing).text(searching ? 'Cancel search' : 'Find match');
   $('#resign').prop('disabled', !playing);
   $('#status').text(searching ? 'Finding an opponent…' : !playing && !ended ? 'Press Find match to play.'
     : status() + (playing ? ' · You are ' + (me === 'w' ? 'White' : 'Black') + ', opponent ' + opp : ''));
@@ -245,10 +297,11 @@ function reset() {
 }
 
 $('#find').on('click', () => {
+  if (searching) return cancelFind();
   if (user) return findOnline();
   searching = true;
   reset();
-  setTimeout(() => {
+  findTimer = setTimeout(() => {
     searching = false;
     playing = true;
     opp = Math.max(100, elo + Math.round(Math.random() * 100 - 50));
@@ -266,9 +319,14 @@ $('#resign').on('click', () => {
   render();
 });
 // ---- Move grades, judged by the open-source Stockfish engine ----
-const TAGS = {brilliant:['!!','#2ee6d6','#0a7f9e'], best:['★','#7ddc5a','#2c8a32'], good:['✓','#9bc27a','#557a46'],
-  inaccuracy:['?!','#ffd84a','#c99200'], mistake:['?','#ffa13d','#c95a00'], blunder:['??','#ff5a5a','#a80f2a']};
-const badge = t => t ? `<span class="badge" title="${t}" style="--a:${TAGS[t][1]};--b:${TAGS[t][2]}">${TAGS[t][0]}</span>` : '';
+const TAGS = {
+  brilliant: ['#3df5e0','#1766c9','<path d="M7 9h10l3 4-8 8-8-8z M4 13h16 M9 3v2 M15 3v2"/>'],
+  best: ['#8cf06a','#14803c','<path fill="#fff" d="M12 4l2.400 5 5.400.700-4 3.800 1 5.500-4.800-2.700-4.800 2.700 1-5.500-4-3.800 5.400-.700z"/>'],
+  good: ['#b7d98a','#55743a','<path d="M6 12.500l4 4 8-9"/>'],
+  inaccuracy: ['#ffe066','#c78a00','<path d="M5 14c3-6 5-3 7-2s4 4 7-2"/>'],
+  mistake: ['#ffb14e','#c4520a','<path d="M9 9a3 3 0 1 1 4.500 2.600c-1.200.700-1.500 1.300-1.500 2.400 M12 18v.100"/>'],
+  blunder: ['#ff6b7d','#9d0b36','<path fill="#fff" d="M13.500 3L6 13.500h5L9.500 21 18 10h-5z"/>']};
+const badge = t => t ? `<span class="badge ${t}" title="${t}" style="--a:${TAGS[t][0]};--b:${TAGS[t][1]}"><svg viewBox="0 0 24 24">${TAGS[t][2]}</svg></span>` : '';
 let tags = [], round = 0, queue = Promise.resolve();
 const engine = new Worker(URL.createObjectURL(new Blob(
   ['importScripts("https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js")'], {type: 'text/javascript'})));
@@ -375,37 +433,100 @@ async function findOnline() {
     return mine;
   });
   if (ref.id === mine.id) beat = setInterval(() => lobby.update({time: Date.now()}).catch(() => {}), 5000);
+  waiting = ref.id === mine.id ? mine.id : null;
   watch(ref);
 }
+
+function save() {
+  if (user) db.collection('users').doc(user.uid).set(prof);
+  else try { localStorage.setItem('profile', JSON.stringify(prof)); } catch (e) {}
+}
+
+async function cancelFind() {
+  clearTimeout(findTimer);
+  if (user) {
+    if (!waiting) return;
+    const lobby = db.collection('lobby').doc('open');
+    const removed = await db.runTransaction(async t => {
+      const w = (await t.get(lobby)).data();
+      if (!w || w.gameId !== waiting) return false;
+      t.delete(lobby);
+      return true;
+    });
+    if (!removed) return; // someone just joined, so the game is starting
+    clearInterval(beat);
+    stop();
+    waiting = null;
+  }
+  searching = false;
+  render();
+}
+
+function drawProfile() {
+  $('#avatar').text(prof.name[0].toUpperCase());
+  $('#who').text(prof.name);
+  $('#sElo').text(prof.elo); $('#sPeak').text(prof.peak);
+  $('#sW').text(prof.w); $('#sL').text(prof.l); $('#sD').text(prof.d);
+  const pts = [120, ...prof.games.map(g => g.elo).reverse()];
+  if (prof.games.length === 20) pts.shift();
+  const lo = Math.min(...pts), span = Math.max(...pts) - lo || 1;
+  $('#graph polyline').attr('points', pts.map((v, i) => `${i * 100 / Math.max(1, pts.length - 1)},${36 - (v - lo) / span * 32}`).join(' '));
+  $('#recent').empty().append(prof.games.length ? prof.games.map(g => $('<li>').text(
+    `${g.res === 1 ? 'Win' : g.res === 0 ? 'Loss' : 'Draw'} vs ${g.opp} (${g.change >= 0 ? '+' : ''}${g.change})`)) : $('<li>').text('No games yet.'));
+}
+
+function route() {
+  const account = location.hash === '#account';
+  $('#profile').prop('hidden', !account);
+  $('#playView').prop('hidden', account);
+  $('nav a').removeClass('on').filter(account ? '[href="#account"]' : '[href="#play"]').addClass('on');
+  if (account) drawProfile();
+  else { board.resize(); highlight(); }
+}
+$(window).on('hashchange', route);
+$('#rename').on('click', () => {
+  const n = $('#newName').val().trim();
+  if (!n) return;
+  prof.name = n;
+  $('#newName').val('');
+  save();
+  drawProfile();
+});
 
 if (FIREBASE) {
   firebase.initializeApp(FIREBASE);
   db = firebase.firestore();
   const auth = firebase.auth(), fail = e => alert(e.message);
-  $('#account').prop('hidden', false);
+  $('#authBox').prop('hidden', false);
+  $('#offline').prop('hidden', true);
   $('#login').on('click', () => auth.signInWithEmailAndPassword($('#email').val(), $('#pass').val()).catch(fail));
   $('#signup').on('click', () => {
     username = $('#name').val().trim() || 'Player';
     auth.createUserWithEmailAndPassword($('#email').val(), $('#pass').val()).catch(fail);
   });
+  $('#logout').on('click', () => auth.signOut().then(() => location.reload()));
   auth.onAuthStateChanged(async u => {
     if (!u) return;
-    const ref = db.collection('users').doc(u.uid);
-    let d = (await ref.get()).data();
-    if (!d) await ref.set(d = {name: username || 'Player', elo: 120});
-    user = u;
-    elo = d.elo;
-    $('#account').prop('hidden', true);
-    $('#who').text('Signed in as ' + d.name);
+    try {
+      const d = (await db.collection('users').doc(u.uid).get()).data();
+      prof = Object.assign(blank(username || 'Player'), d);
+      user = u;
+      elo = prof.elo;
+      if (!d) save();
+    } catch (e) { return fail(e); }
+    $('#authBox').prop('hidden', true);
+    $('#logout, #topTitle').prop('hidden', false);
     db.collection('users').orderBy('elo', 'desc').limit(10).onSnapshot(list => {
       $('#leaders').empty().append(list.docs.map(x => $('<li>').text(x.data().name + ' — ' + x.data().elo)));
     });
     render();
+    route();
   });
 }
 
 $(window).on('resize', () => { board.resize(); highlight(); });
 reset();
+route();
 </script>
 </body>
 </html>
