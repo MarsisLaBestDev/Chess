@@ -3,20 +3,243 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chess</title>
+<title>Rook Room — play chess</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.css">
+<style>
+body{margin:0;min-height:100vh;background:#1f2a3d;color:#eef2f8;font:16px system-ui,sans-serif}
+main{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;padding:16px}
+#wrap{width:min(100%,520px,calc(100vh - 110px));min-width:280px}
+#board{touch-action:none}
+[data-square].last,[data-square].sel{box-shadow:inset 0 0 0 99px #f2c14e88}
+[data-square].check{background:#d9534f}
+[data-square].dot{background-image:radial-gradient(#0006 18%,transparent 20%)}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:6px 0;min-height:36px}
+.clock{font-size:1.3rem;font-variant-numeric:tabular-nums;background:#0005;padding:2px 10px;border-radius:4px}
+.taken{font-size:1.3rem}
+aside{width:260px;background:#2b3952;padding:16px;border-radius:8px;align-self:start}
+button,select{font:inherit;padding:6px 10px;margin:0 4px 8px 0}
+#status{font-weight:600}
+#log{display:grid;grid-template-columns:2.5em 1fr 1fr;max-height:220px;overflow:auto}
+</style>
 </head>
 <body>
-<div id="board" style="max-width:480px;margin:20px auto"></div>
+<main>
+<div id="wrap">
+  <div class="bar"><span class="taken" id="takenTop"></span><span class="clock" id="clockTop"></span></div>
+  <div id="board"></div>
+  <div class="bar"><span class="taken" id="takenBottom"></span><span class="clock" id="clockBottom"></span></div>
+</div>
+<aside>
+  <p>Your rating: <strong id="elo"></strong></p>
+  <button id="find">Find match</button> <button id="resign">Resign</button>
+  <p id="status" aria-live="polite"></p>
+  <div id="log"></div>
+</aside>
+</main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script>
+const game = new Chess();
+const VAL = {p:1, n:3, b:3.2, r:5, q:9, k:0};
+let sel = null, wasSel = false, ended = '', clocks, botTimer;
+let me = 'w', opp = 0, playing = false, searching = false, elo = 120;
+try { elo = +localStorage.getItem('elo') || 120; } catch (e) {}
+
+const over = () => ended || game.game_over();
+const myTurn = () => playing && !over() && game.turn() === me;
+
 const board = Chessboard('board', {
   position: 'start',
   draggable: true,
-  pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png'
+  pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+  onDragStart(square, piece) {
+    if (!myTurn() || piece[0] !== me) return false;
+    wasSel = sel === square;
+    sel = square;
+    highlight();
+  },
+  onDrop(from, to) {
+    if (from === to) {
+      if (wasSel) sel = null;
+      highlight();
+      return 'snapback';
+    }
+    if (!tryMove(from, to)) return 'snapback';
+  },
+  onSnapEnd() { board.position(game.fen()); highlight(); }
 });
-window.addEventListener('resize', () => board.resize());
+
+// Tap a destination square to move the selected piece
+$('#board').on('click', '[data-square]', function () {
+  const to = $(this).attr('data-square'), p = game.get(to);
+  if (!sel || !myTurn() || (p && p.color === game.turn())) return;
+  if (tryMove(sel, to)) board.position(game.fen());
+});
+
+function tryMove(from, to) {
+  if (!myTurn()) return false;
+  const m = game.move({from, to, promotion: 'q'});
+  if (!m) return false;
+  moved();
+  if (!over()) botTimer = setTimeout(botMove, 600);
+  return true;
+}
+
+function moved() {
+  sel = null;
+  if (game.game_over()) finish(game.in_checkmate() ? (game.turn() === me ? 0 : 1) : 0.5);
+  render();
+}
+
+// Standard Elo update (K = 32), never below 100
+function finish(result) {
+  if (!playing) return;
+  playing = false;
+  clearTimeout(botTimer);
+  const expected = 1 / (1 + Math.pow(10, (opp - elo) / 400));
+  const change = Math.max(100, Math.round(elo + 32 * (result - expected))) - elo;
+  elo += change;
+  try { localStorage.setItem('elo', elo); } catch (e) {}
+  if (!ended) ended = status();
+  ended += ' Rating ' + (change >= 0 ? '+' : '') + change + '.';
+}
+
+// Score from the side to move's point of view
+function score() {
+  let s = 0;
+  game.board().forEach(row => row.forEach(p => {
+    if (p) s += p.color === game.turn() ? VAL[p.type] : -VAL[p.type];
+  }));
+  return s;
+}
+function search(depth, a, b) {
+  if (game.in_checkmate()) return -100 - depth;
+  if (game.in_stalemate()) return 0;
+  if (!depth) return score();
+  for (const m of game.moves()) {
+    game.move(m);
+    a = Math.max(a, -search(depth - 1, -b, -a));
+    game.undo();
+    if (a >= b) break;
+  }
+  return a;
+}
+function botMove() {
+  if (over()) return;
+  const moves = game.moves().sort(() => Math.random() - 0.5);
+  let pick = moves[0], best = -Infinity;
+  // Lower-rated opponents play random moves more often
+  if (Math.random() < Math.min(1, Math.max(0.1, (opp - 100) / 1100))) {
+    for (const m of moves) {
+      game.move(m);
+      const v = -search(1, -Infinity, Infinity);
+      game.undo();
+      if (v > best) { best = v; pick = m; }
+    }
+  }
+  game.move(pick);
+  board.position(game.fen());
+  moved();
+}
+
+function highlight() {
+  const $sq = s => $('#board [data-square="' + s + '"]');
+  $('#board [data-square]').removeClass('sel dot last check');
+  const last = game.history({verbose: true}).pop();
+  if (last) { $sq(last.from).addClass('last'); $sq(last.to).addClass('last'); }
+  if (game.in_check()) {
+    game.board().forEach((row, r) => row.forEach((p, c) => {
+      if (p && p.type === 'k' && p.color === game.turn()) $sq('abcdefgh'[c] + (8 - r)).addClass('check');
+    }));
+  }
+  if (sel) {
+    $sq(sel).addClass('sel');
+    game.moves({square: sel, verbose: true}).forEach(m => $sq(m.to).addClass('dot'));
+  }
+}
+
+function status() {
+  const side = game.turn() === 'w' ? 'White' : 'Black', other = side === 'White' ? 'Black' : 'White';
+  if (ended) return ended;
+  if (game.in_checkmate()) return 'Checkmate. ' + other + ' wins.';
+  if (game.in_stalemate()) return 'Draw by stalemate.';
+  if (game.in_threefold_repetition()) return 'Draw by repetition.';
+  if (game.insufficient_material()) return 'Draw: not enough pieces to checkmate.';
+  if (game.in_draw()) return 'Draw by the fifty-move rule.';
+  return side + ' to move' + (game.in_check() ? ' (check)' : '');
+}
+
+function drawClocks() {
+  const flipped = board.orientation() === 'black';
+  for (const [color, id] of [['w', flipped ? 'Top' : 'Bottom'], ['b', flipped ? 'Bottom' : 'Top']]) {
+    const t = Math.ceil(clocks[color]);
+    $('#clock' + id).text(Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'));
+    const taken = game.history({verbose: true}).filter(m => m.color === color && m.captured);
+    const glyph = color === 'w' ? {p:'♟\uFE0E',n:'♞',b:'♝',r:'♜',q:'♛'} : {p:'♙',n:'♘',b:'♗',r:'♖',q:'♕'};
+    $('#taken' + id).text(taken.map(m => glyph[m.captured]).join(''));
+  }
+}
+
+function render() {
+  highlight();
+  drawClocks();
+  $('#elo').text(elo);
+  $('#find').prop('disabled', playing || searching);
+  $('#resign').prop('disabled', !playing);
+  $('#status').text(searching ? 'Finding an opponent…' : !playing && !ended ? 'Press Find match to play.'
+    : status() + (playing ? ' · You are ' + (me === 'w' ? 'White' : 'Black') + ', opponent ' + opp : ''));
+  const h = game.history();
+  let html = '';
+  for (let i = 0; i < h.length; i += 2) html += `<span>${i / 2 + 1}.</span><span>${h[i]}</span><span>${h[i + 1] || ''}</span>`;
+  $('#log').html(html).scrollTop(1e6);
+}
+
+let tick = Date.now();
+setInterval(() => {
+  const now = Date.now(), passed = (now - tick) / 1000;
+  tick = now;
+  if (over() || !playing || !game.history().length) return;
+  const c = game.turn();
+  clocks[c] = Math.max(0, clocks[c] - passed);
+  if (!clocks[c]) {
+    ended = (c === 'w' ? 'Black' : 'White') + ' wins on time.';
+    sel = null;
+    finish(c === me ? 0 : 1);
+    render();
+  } else drawClocks();
+}, 200);
+
+function reset() {
+  game.reset();
+  ended = '';
+  sel = null;
+  clocks = {w: 600, b: 600};
+  board.position('start', false);
+  render();
+}
+
+$('#find').on('click', () => {
+  searching = true;
+  reset();
+  setTimeout(() => {
+    searching = false;
+    playing = true;
+    opp = Math.max(100, elo + Math.round(Math.random() * 100 - 50));
+    me = Math.random() < 0.5 ? 'w' : 'b';
+    board.orientation(me === 'w' ? 'white' : 'black');
+    reset();
+    if (me === 'b') botTimer = setTimeout(botMove, 600);
+  }, 1500);
+});
+$('#resign').on('click', () => {
+  ended = 'You resigned.';
+  sel = null;
+  finish(0);
+  render();
+});
+$(window).on('resize', () => { board.resize(); highlight(); });
+reset();
 </script>
 </body>
 </html>
